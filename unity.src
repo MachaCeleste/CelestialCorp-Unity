@@ -1,6 +1,6 @@
 //Unity-Ultimate for greyscript
 // by MachaCeleste 20231115
-__v = "v2.2.20"
+__v = "v2.3.0"
 __promptC = "#fc03a9"// Prompt Color
 __retC = "green"// Return Color
 __errC = "red"// Error Color
@@ -10,21 +10,40 @@ __CelCoPath = "/celestial"// AppData Folder
 __AppPath = __CelCoPath + "/unity"// UnityData Folder
 __DbPath = __AppPath + "/VDB"// VectorDatabase Folder
 package = @get_custom_object
-__shell = get_shell
-__computer = __shell.host_computer
-__file = __computer.File("/").__isa
-__computer = __computer.__isa
-__shell = __shell.__isa
+isShell = function(o)
+    t = typeof(@o)
+    return t == "shell" or t == "ftpshell" or t == "pshell"
+    end function
+isComputer = function(o)
+    t = typeof(@o)
+    return t == "computer" or t == "pcomputer" or t == "ftpComputer"
+    end function
+isFile = function(o)
+    t = typeof(@o)
+    return t == "file" or t == "pfile" or t == "ftpFile"
+    end function
+safeFiles = function(f)
+    if not f then return []
+    r = f.get_files
+    if not r isa list then return []
+    return r
+    end function
+safeFolders = function(f)
+    if not f then return []
+    r = f.get_folders
+    if not r isa list then return []
+    return r
+    end function
 list.trim = function
-    i = 0
-    for each in self
-        if each == "" then self.remove(i)
-        i = i + 1
-    end for
+    i = self.len - 1
+    while i >= 0
+        if self[i] == "" then self.remove(i)
+        i = i - 1
+    end while
     return self
     end function
 Linq = function(e,k,v)
-    if typeof(e)=="file" then
+    if isFile(@e) then
         if k=="namehas" then
             if e.name.is_match(v) then return true
             return false
@@ -38,6 +57,12 @@ Linq = function(e,k,v)
             if c==v then return true
             return false
         end if
+        if k=="name" then return e.name==v
+        if k=="path" then return e.path==v
+        if k=="owner" then return e.owner==v
+        if k=="group" then return e.group==v
+        if k=="permissions" then return e.permissions==v
+        return false
     end if
     if e isa string then
         if k=="is" then 
@@ -49,10 +74,10 @@ Linq = function(e,k,v)
             return false
         end if
     end if
-    if not e.values[0].hasIndex(k) then return print("Index " + k + " not found in map!".color(__errC))
+    if not e isa map or not e.hasIndex(k) then return false
     f = @e[k]
-    if f(e)==v then return true
-    return false
+    if @f isa funcRef then return f(e)==v
+    return @f==v
     end function
 list.first = function(k,v)
     for e in self
@@ -65,20 +90,21 @@ list.where = function(k,v)
     for e in self
         if Linq(e,k,v) then r.push(e)
     end for
-    if r.len>0 then return r
-    return null
+    return r
     end function
 list.wherenot = function(k,v)
     r = []
     for e in self
         if not Linq(e,k,v) then r.push(e)
     end for
-    if r.len>0 then return r
+    return r
     end function
 string.regex_escape = function
-    result = self
-    for x in "+*?^$.[]{}()|/"
-        result = result.replace("\"+x, "\"+x)
+    special = "\+*?^$.[]{}()|/"
+    result = ""
+    for c in self
+        if special.indexOf(c) != null then result = result + "\"
+        result = result + c
     end for
     return result
     end function
@@ -113,19 +139,19 @@ string.OwOify = function
             end if
         end if
         if each == "!" then
-            if round(rnd) == 1 then owoified = owoified.replace("!", owoFaces[round(rnd*owoFaces.len)])
+            if round(rnd) == 1 then owoified = owoified.replace("!", owoFaces[floor(rnd*owoFaces.len)])
         end if
         if each == "?" then
             if round(rnd) == 0 then
                 listify[i] = "?!"
             else
-                listify[i] = owoFaces[round(rnd*owoFaces.len)]
+                listify[i] = owoFaces[floor(rnd*owoFaces.len)]
             end if
         end if
         i = i + 1
     end for
     owoified = listify.join("")
-    if round(rnd*30) == 7 then owoified = owoified + " " + owoStrings[round(rnd*owoStrings.len)]
+    if round(rnd*30) == 7 then owoified = owoified + " " + owoStrings[floor(rnd*owoStrings.len)]
     return owoified
     end function
 string.isAlphaNum = function
@@ -196,22 +222,24 @@ Database = {}
         mktargf = function(i)
             out = outer.hc.touch(__DbPath, "unsec" + i + ".db")
             if out isa string then exit(out)
-            return File(outer.hc, __DbPath + "/unsec" + i + ".db")
+            f = File(outer.hc, __DbPath + "/unsec" + i + ".db")
+            package.UnsecDb.push(f)
+            return f
         end function
-        libdb = package.VDB.get_folders.first("name", lib.lib_name)
+        libdb = safeFolders(package.VDB).first("name", lib.lib_name)
         if not libdb then
             print("Creating lib folder...")
             out = hc.create_folder(package.VDB.path, lib.lib_name)
             if out isa string then return print(("Folder creation " + out).color(__errC))
-            libdb = package.VDB.get_folders.first("name", lib.lib_name)
+            libdb = safeFolders(package.VDB).first("name", lib.lib_name)
         end if
         prime = lib.version.split("\.")[0]
-        verdb = libdb.get_files.first("name", prime)
+        verdb = safeFiles(libdb).first("name", prime)
         if not verdb then
             print("Creating version file...")
             out = hc.touch(libdb.path, prime)
             if out isa string then return print(("File creation " + out).color(__errC))
-            verdb = libdb.get_files.first("name", prime)
+            verdb = safeFiles(libdb).first("name", prime)
         end if
         sp = vector.split(":")
         mem = package.MemDb.get_content
@@ -233,13 +261,13 @@ Database = {}
             curr = package.UnsecDb.len - 1
             targ = package.UnsecDb[curr].get_content
             targs = []
-            if not targ == "" then targs = targ.split(char(10))
-            targv = Database.ind[curr] + targs.len
-            if targs.join(char(10)) >= 160000 then
+            if targ != null and targ != "" then targs = targ.split(char(10))
+            if (targs.join(char(10)) + char(10) + sp[2]).len >= 160000 then
                 curr = curr + 1
                 mktargf(curr)
                 targs = []
             end if
+            targv = Database.ind[curr] + targs.len
             targs.push(sp[2])
             out = package.UnsecDb[curr].set_content(targs.join(char(10)).trim)
             if out isa string then print("Write unsec" + curr + ".db " + out)
@@ -265,14 +293,17 @@ Database = {}
         if out isa string then print("Write VDB " + out)
     end function
     Database.vectorRead = function(lib)
-        libdb = package.VDB.get_folders.first("name", lib.lib_name)
+        libdb = safeFolders(package.VDB).first("name", lib.lib_name)
         if not libdb then return null
         vsplit = lib.version.split("\.")
         prime = vsplit[0]
         sub = vsplit[1] + "." + vsplit[2]
-        libdb = libdb.get_files.first("name", prime)
+        libdb = safeFiles(libdb).first("name", prime)
         if not libdb then return null
-        vectors = libdb.get_content.split(char(10)).where("contains", sub + ":\d+:\w\d+:")
+        content = libdb.get_content
+        if not content then return null
+        vectors = content.split(char(10)).where("contains", sub.regex_escape + ":\d+:\w\d+:")
+        if vectors.len == 0 then return null
         for vector in vectors
             i = vectors.indexOf(vector)
             sp = vector.split(":")
@@ -296,7 +327,7 @@ FXploreMenu = {}
                 fxploreMap.cat.level = "folder"
                 fxploreMap.cat.minPar = 1
                 fxploreMap.cat.run = function(x)
-                    file = mainMenu.fx.folder.get_files.first("name", x[0])
+                    file = safeFiles(mainMenu.fx.folder).first("name", x[0])
                     if not file then return print("File not found!".color(__errC))
                     if file.is_folder or file.is_binary then return print("I can't read this, it may be a folder, bin or log".color(__errC))
                     if not file.has_permission("r") then return print("I don't have permission to read that".color(__errC))
@@ -328,7 +359,7 @@ FXploreMenu = {}
                         if input == ".." and parent(folder) then
                             f = parent(folder)
                         else if input != ".." then
-                            f = folder.get_folders.first("name", input)
+                            f = safeFolders(folder).first("name", input)
                         else
                             return "Already at root!".color(__errC)
                         end if
@@ -387,7 +418,7 @@ FXploreMenu = {}
                 fxploreMap.chgrp.run = function(x)
                     isRecursive = 0
                     file = mainMenu.fx.folder
-                    if x[1] != "." then file = (mainMenu.fx.folder.get_folders + mainMenu.fx.folder.get_files).first("name", x[1])
+                    if x[1] != "." then file = (safeFolders(mainMenu.fx.folder) + safeFiles(mainMenu.fx.folder)).first("name", x[1])
                     if x.hasIndex(2) and x[2] == "-R" then isRecursive = 1
                     if not file then return print("File not found!".color(__errC))
                     out = file.set_group(x[0], isRecursive)
@@ -403,7 +434,7 @@ FXploreMenu = {}
                     isRecursive = 0
                     file = mainMenu.fx.folder
                     if (not x.hasIndex(2) and x.hasIndex(1) and x[1] == "-R") or (x.hasIndex(2) and x[2] == "-R") then isRecursive = 1
-                    if x.hasIndex(1) and x[1] != "." then file = (mainMenu.fx.folder.get_folders + mainMenu.fx.folder.get_files).first("name", x[1])
+                    if x.hasIndex(1) and x[1] != "." then file = (safeFolders(mainMenu.fx.folder) + safeFiles(mainMenu.fx.folder)).first("name", x[1])
                     if not file then return print("File not found!".color(__errC))
                     out = file.chmod(x[0], isRecursive)
                     if out then return print(out.color(__errC))
@@ -417,7 +448,7 @@ FXploreMenu = {}
                 fxploreMap.chown.run = function(x)
                     isRecursive = 0
                     file = mainMenu.fx.folder
-                    if x[1] != "." then file = (mainMenu.fx.folder.get_folders + mainMenu.fx.folder.get_files).first("name", x[1])
+                    if x[1] != "." then file = (safeFolders(mainMenu.fx.folder) + safeFiles(mainMenu.fx.folder)).first("name", x[1])
                     if x.hasIndex(2) and x[2] == "-R" then isRecursive = 1
                     if not file then return print("File not found!".color(__errC))
                     out = file.set_owner(x[0], isRecursive)
@@ -438,7 +469,7 @@ FXploreMenu = {}
                     if isAbsolute then path = x[2]
                     if not path.isValidPath then return print("Invalid path!".color(__errC))
                     file = mainMenu.fx.folder
-                    if x[0] != "." then file = (mainMenu.fx.folder.get_folders + mainMenu.fx.folder.get_files).first("name", x[0])
+                    if x[0] != "." then file = (safeFolders(mainMenu.fx.folder) + safeFiles(mainMenu.fx.folder)).first("name", x[0])
                     if not file then return print("File not found!".color(__errC))
                     out = file.copy(path, x[1])
                     if out and out != 1 then return print(out.color(__errC))
@@ -450,7 +481,7 @@ FXploreMenu = {}
                 fxploreMap.crack.level = "folder"
                 fxploreMap.crack.minPar = 1
                 fxploreMap.crack.run = function(x)
-                    file = mainMenu.fx.folder.get_files.first("name", x[0])
+                    file = safeFiles(mainMenu.fx.folder).first("name", x[0])
                     if not file then
                         if x[0].len < 32 or not x[0].isAlphaNum then return print("File not found or not an md5!".color(__errC))
                         dec = decipher(package.Cr.lib, x[0])
@@ -484,7 +515,7 @@ FXploreMenu = {}
                     if not x[1].isValidName then return print("Invalid name!".color(__errC))
                     if not x[2].isValidPath then return print("Invalid path!".color(__errC))
                     file = mainMenu.fx.folder
-                    if x[0] != "." then file = (mainMenu.fx.folder.get_folders + mainMenu.fx.folder.get_files).first("name", x[0])
+                    if x[0] != "." then file = (safeFolders(mainMenu.fx.folder) + safeFiles(mainMenu.fx.folder)).first("name", x[0])
                     if not file then return print("File not found!".color(__errC))
                     out = file.move(x[2], x[1])
                     if out and out isa string then return print(out.color(__errC))
@@ -499,7 +530,7 @@ FXploreMenu = {}
                     if not x[1].isValidName then return print("Invalid name!".color(__errC))
                     if not x[2].isValidPath then return print("Invalid path!".color(__errC))
                     file = mainMenu.fx.folder
-                    if x[0] != "." then file = (mainMenu.fx.folder.get_folders + mainMenu.fx.folder.get_files).first("name", x[0])
+                    if x[0] != "." then file = (safeFolders(mainMenu.fx.folder) + safeFiles(mainMenu.fx.folder)).first("name", x[0])
                     if not file then return print("File not found!".color(__errC))
                     out = file.symlink(x[2], x[1])
                     if out isa string then return print(out.color(__errC))
@@ -511,13 +542,13 @@ FXploreMenu = {}
                 fxploreMap.rm.level = "folder"
                 fxploreMap.rm.minPar = 1
                 fxploreMap.rm.run = function(x)
-                    file = mainMenu.fx.folder.get_files.first("name", x[0])
+                    file = safeFiles(mainMenu.fx.folder).first("name", x[0])
                     isRecursive = 0
                     isAll = 0
                     if x.hasIndex(1) and x[1] == "-r" then
                         if x[0] == "" then return print("you must designate a folder!".color(__errC))
                         isRecursive = 1
-                        file = mainMenu.fx.folder.get_folders.first("name", x[0])
+                        file = safeFolders(mainMenu.fx.folder).first("name", x[0])
                     else if x[0] == "*" then
                         isAll = 1
                         file = mainMenu.fx.folder
@@ -527,7 +558,7 @@ FXploreMenu = {}
                     if file.is_folder and isRecursive == 0 and isAll == 0 then
                         return print("That is a directory".color(__errC))
                     else if file.is_folder and isAll == 1 then
-                        for each in file.get_folders + file.get_files
+                        for each in safeFolders(file) + safeFiles(file)
                             out = each.delete
                             if out.len > 0 then return print(out.color(__errC))
                         end for
@@ -543,7 +574,7 @@ FXploreMenu = {}
                 fxploreMap.set.level = "folder"
                 fxploreMap.set.minPar = 1
                 fxploreMap.set.run = function(x)
-                    file = mainMenu.fx.folder.get_files.first("name", x[0])
+                    file = safeFiles(mainMenu.fx.folder).first("name", x[0])
                     if not file then return print("File not found!".color(__errC))
                     if not file.has_permission("w") then return print("You don't have permission!".color(__errC))
                     i = ""
@@ -565,7 +596,7 @@ FXploreMenu = {}
                 fxploreMap.owoset.level = "folder"
                 fxploreMap.owoset.minPar = 1
                 fxploreMap.owoset.run = function(x)
-                    file = mainMenu.fx.folder.get_files.first("name", x[0])
+                    file = safeFiles(mainMenu.fx.folder).first("name", x[0])
                     if not file then return print("File not found!".color(__errC))
                     if not file.has_permission("w") then return print("You don't have permission!".color(__errC))
                     i = user_input("Input content:\n")
@@ -580,6 +611,7 @@ FXploreMenu = {}
                 fxploreMap.search.minPar = 1
                 fxploreMap.search.run = function(x)
                     files = mainMenu.fx.find(x[0])
+                    if not files then return
                     out = "Permissions Path"
                     for f in files
                         bin = ""
@@ -657,12 +689,11 @@ FXploreMenu = {}
                     if not x.hasIndex(1) or x[1] != "-temp" then pass = user_input("Please enter a password for user " + x[0] + char(10), 1).trim
                     if not pass.isAlphaNum or pass.len > 15 then return print("Password must be 15 characters or less and be alphanumeric!".color(__errC))
                     out = mainMenu.fx.computer.create_user(x[0], pass)
-                    if not out isa string and x.hasIndex(1) and x[1] == "-temp" then
+                    if out isa string or not out then return print(("Creation: " + out).color(__errC))
+                    if x.hasIndex(1) and x[1] == "-temp" then
                         out = mainMenu.fx.computer.delete_user(x[0], 1)
                         if out isa string then return print(("Deletion: " + out).color(__errC))
                         return print("Temp user made and deleted!".color(__retC))
-                    else
-                        return print(("Creation: " + out).color(__errC))
                     end if
                     print("User created!".color(__retC))
                 end function
@@ -685,9 +716,9 @@ FXploreMenu = {}
                 fxploreMap.encrypt.minPar = 1
                 fxploreMap.encrypt.run = function(x)
                     if not mainMenu.fx.crypto then return print("Error: You must be relative to the target system to use this method!".color(__errC))
-                    file = mainMenu.fx.folder.get_files.first("name", x[0])
-                    if file.is_folder then return prin("Cannot encrypt a folder!".color(__errC))
+                    file = safeFiles(mainMenu.fx.folder).first("name", x[0])
                     if not file then return print("Couldn't find file of that name!".color(__errC))
+                    if file.is_folder then return print("Cannot encrypt/decrypt a folder!".color(__errC))
                     if not mainMenu.fx.crypto then return print("Couldn't find or move up crypto.so!".color(__errC))
                     if mainMenu.fx.crypto.is_encrypted(file.path) then return print("This file is already encrypted!".color(__errC))
                     out = mainMenu.fx.crypto.encrypt(file.path, user_input("Please enter datacrypt password: ", 1))
@@ -701,9 +732,9 @@ FXploreMenu = {}
                 fxploreMap.decrypt.minPar = 1
                 fxploreMap.decrypt.run = function(x)
                     if not mainMenu.fx.crypto then return print("Error: You must be relative to the target system to use this method!".color(__errC))
-                    file = mainMenu.fx.folder.get_files.first("name", x[0])
-                    if file.is_folder then return prin("Cannot encrypt a folder!".color(__errC))
+                    file = safeFiles(mainMenu.fx.folder).first("name", x[0])
                     if not file then return print("Couldn't find file of that name!".color(__errC))
+                    if file.is_folder then return print("Cannot encrypt/decrypt a folder!".color(__errC))
                     if not mainMenu.fx.crypto then return print("Couldn't find or move up crypto.so!".color(__errC))
                     if not mainMenu.fx.crypto.is_encrypted(file.path) then return print("This file is not encrypted!".color(__errC))
                     out = mainMenu.fx.crypto.decrypt(file.path, user_input("Please enter datacrypt password: ", 1))
@@ -716,7 +747,7 @@ FXploreMenu = {}
                 fxploreMap.download.level = "shell"
                 fxploreMap.download.minPar = 1
                 fxploreMap.download.run = function(x)
-                    if not mainMenu.fx.shell isa __shell then return print("Cannot use download with ftpshell!".color(__errC))
+                    if typeof(mainMenu.fx.shell) != "shell" then return print("Cannot use download with ftpshell!".color(__errC))
                     r = "/"
                     if x.hasIndex(1) and x[1] == "-r" then r = ""
                     filepath = mainMenu.fx.folder.path + r + x[0]
@@ -753,7 +784,7 @@ FXploreMenu = {}
                     fxploreMap.launch.level = "shell"
                     fxploreMap.launch.minPar = 1
                     fxploreMap.launch.run = function(x)
-                        file = mainMenu.fx.folder.get_files.first("name", x[0])
+                        file = safeFiles(mainMenu.fx.folder).first("name", x[0])
                         if not file then return print("File not found!".color(__errC))
                         print("This will launch a program on the target system and more than likely fuck your whole day!".color(__errC))
                         s = user_input("<b>ARE YOU SURE YOU WANT TO DO THIS?</b> (y/N) ", 0, 1)
@@ -782,14 +813,14 @@ FXploreMenu = {}
         x = new self
             x.cmd = fxploreMap
             x.access = mainMenu.probe(obj)
-            if obj isa __shell or typeof(obj) == "ftpshell" then
+            if isShell(obj) or typeof(obj) == "ftpshell" then
                 x.shell = obj
                 x.computer = host_computer(obj)
                 x.folder = File(x.computer, "/")
-            else if obj isa __computer then
+            else if isComputer(obj) then
                 x.computer = obj
                 x.folder = File(x.computer, "/")
-            else if obj isa __file then
+            else if isFile(obj) then
                 x.folder = mainMenu.toRoot(obj)
             end if
         return x
@@ -798,10 +829,10 @@ FXploreMenu = {}
         fs = []
         get = function(i)
             fs.push(i)
-            for f in i.get_files
+            for f in safeFiles(i)
                 fs.push(f)
             end for
-            for f in i.get_folders
+            for f in safeFolders(i)
                 get(f)
             end for
         end function
@@ -813,7 +844,7 @@ FXploreMenu = {}
     FXploreMenu.ls = function
         info = "PERMISSIONS OWNER GROUP SIZE FILENAME"
         info = info + char(10) + self.folder.permissions + " " + self.folder.owner + " " + self.folder.group + " " + self.folder.size + " /."
-        all = self.folder.get_folders + self.folder.get_files
+        all = safeFolders(self.folder) + safeFiles(self.folder)
         if all.len == 0 then return print((("#"*15) + " Folder Empty " + ("#"*15)).color(__errC))
         for each in all
             isf = ""
@@ -879,12 +910,12 @@ FXploreMenu = {}
                     print("Incorrect level, that command requires a " + level + " object!")
                     continue
                 end if
-                if self.cmd[userChoice[0].lower].minPar > userChoice[1:].len or userChoice[1] == "-h" then
+                if self.cmd[userChoice[0].lower].minPar > userChoice[1:].len or (userChoice.hasIndex(1) and userChoice[1] == "-h") then
                     print(self.cmd[userChoice[0].lower].use.color(__useC) + "\n" + self.cmd[userChoice[0].lower].desc.color(__descC) + "\n" + ("Requires: " + level).color(__descC))
                     continue
                 end if
                 f=@self.cmd[userChoice[0].lower].run
-                if userChoice.len > 1 then f(userChoice[1:]) else f
+                f(userChoice[1:])
             else
                 print("Invalid command!".color(__errC))
             end if
@@ -962,7 +993,7 @@ Menu = {}
             package.MemDb = memdb
             unsecdb = []
             i = 0
-            for db in package.VDB.get_files.where("namehas", "unsec")
+            for db in safeFiles(package.VDB).where("namehas", "unsec")
                 unsecdb.push(package.thisC.File(__DbPath + "/unsec" + i + ".db"))
                 i = i + 1
             end for
@@ -1186,7 +1217,7 @@ Menu = {}
                     else if x[0] == "-a" then
                         if not x.hasIndex(1) then return print("No address given!".color(__errC))
                         port = 1542
-                        if x.hasIndex(2) then port = x[2]
+                        if x.hasIndex(2) and typeof(x[2].to_int) == "number" then port = x[2].to_int
                         output = aptclient.add_repo(x[1], port)
                         if output then return print(output.color(__errC))
                         print("Repository " + x[1] + " added succesfully.\nLaunch apt with the -u option to apply the changes")
@@ -1271,17 +1302,18 @@ Menu = {}
                         devices = network_devices(c).split(char(10)).where("contains", "eth")
                         i = 1
                         for each in devices
-                            info = info + "\n[" + i + "]" + each
+                            info = info + "\n[" + i + "] " + each
                             i = i + 1
                         end for
                         print(format_columns(info))
                         i = user_input("Select ethernet card: ", 0, 1).to_int
                         if i isa string or (i - 1) < 0 then return print("Invalid selection!".color(__errC))
-                        dev = devices[i - 1]
+                        if not devices.hasIndex(i - 1) then return print("Invalid selection!".color(__errC))
+                        dev = devices[i - 1].split(" ")[0]
                         add = user_input("Set local IP: ")
                         if not is_valid_ip(add) or not is_lan_ip(add) then return print("That was not a valid lan IP".color(__errC))
                         gate = user_input("Set gateway address: ")
-                        if not is_valid_ip(gate) or not is_lan_ip(add) then return print("That was not a valid lan IP".color(__errC))
+                        if not is_valid_ip(gate) or not is_lan_ip(gate) then return print("That was not a valid lan IP".color(__errC))
                         out = connect_ethernet(c, dev, add, gate)
                         if out isa string then return print(out.color(__errC))
                         print("Config set!".color(__retC))
@@ -1406,8 +1438,10 @@ Menu = {}
                 mainMap.clearlog.minPar = 0
                 mainMap.clearlog.alias = []
                 mainMap.clearlog.run = function(x)
-                    if x[0] == "-t" and package.Depth[package.Session].target.obj == "" then return print("Need a full target to clear target logs!".color(__errC))
-                    mainMenu.cl(x[0])
+                    arg = ""
+                    if x and x.hasIndex(0) then arg = x[0]
+                    if arg == "-t" and package.Depth[package.Session].target.obj == "" then return print("Need a full target to clear target logs!".color(__errC))
+                    mainMenu.cl(arg)
                 end function
             mainMap.fxplore = {}
                 mainMap.fxplore.use = "Usage: fxplore <b>[-t]</b>"
@@ -1416,7 +1450,7 @@ Menu = {}
                 mainMap.fxplore.alias = []
                 mainMap.fxplore.run = function(x)
                     obj = package.Depth[package.Session].shell
-                    if x[0] == "-t" then
+                    if x and x.hasIndex(0) and x[0] == "-t" then
                         tgt = package.Depth[package.Session].target
                         if tgt.obj == "" then return print("You need to select a full target first!".color(__errC))
                         obj = package.Netmap[tgt.pub].devices[tgt.loc].libs[tgt.lib].objects[tgt.obj].obj
@@ -1511,12 +1545,12 @@ Menu = {}
                         out = package.Depth[0].shell.scp(package.libssh.path, "/lib/", package.Depth[package.Session].shell)
                         if out isa string then return print(out.color(__errC))
                         sshd = include_lib("/lib/libssh.so")
-                        if not sshd then return print("I couldn't find the lib!".color(__errC))
+                        if typeof(sshd) != "service" then return print("I couldn't find the lib!".color(__errC))
                         out = sshd.install_service
                         if out isa string then print(out.color(__errC))
                         return print(("SSH server installed on " + package.thisC.public_ip + "-" + package.thisC.local_ip).color(__retC))
                     end if
-                    if not x[1].matches("@") then return print("Invalid data!")
+                    if not x.hasIndex(1) or x[1].indexOf("@") == null then return print("Invalid data! Use user@address".color(__errC))
                     info = x[1].split("@")
                     user = info[0]
                     address = info[1]
@@ -1530,7 +1564,7 @@ Menu = {}
                     if (x.hasIndex(2) and x[2] == "-t") or (x.hasIndex(3) and x[3] == "-t") then
                         tgt = package.Depth[package.Session].target
                         s = package.Netmap[tgt.pub].devices[tgt.loc].libs[tgt.lib].objects[tgt.obj].obj
-                        if not s isa __shell and typeof(s) != "ftpShell" then return print("Target must be a shell!".color(__errC))
+                        if not isShell(s) and typeof(s) != "ftpshell" then return print("Target must be a shell!".color(__errC))
                     end if
                     shell = connect_service(s, address, port, user, pass, x[0])
                     if shell isa string then return print(shell.color(__errC))
@@ -1560,11 +1594,11 @@ Menu = {}
                 mainMap.pwget.run = function(x)
                     return print("DEPRECATED: This command no longer works and has been deprecated, Code behind preserved for posterity.")
                     shell = package.Depth[package.Session].shell
-                    if x and x[0] == "-t" then
+                    if x and x.hasIndex(0) and x[0] == "-t" then
                         tgt = package.Depth[package.Session].target
                         if tgt.obj == "" then return print("You need to select a target shell".color(__errC))
                         shell = package.Netmap[tgt.pub].devices[tgt.loc].libs[tgt.lib].objects[tgt.obj].obj
-                        if not shell isa __shell then return print("Target must be a shell!".color(__errC))
+                        if not isShell(shell) then return print("Target must be a shell!".color(__errC))
                     end if
                     c = host_computer(shell)
                     getD = mainMenu.getDrop(File(host_computer(shell), "/"))
@@ -1590,8 +1624,7 @@ Menu = {}
                         "end for",
                         "output = out.join(char(10))",
                         "end if",
-                        "print(output)"
-                    ]
+                        "print(output)"]
                     res = set_content(f,  sl.join(char(10)))
                     if res isa string then return print("Error: Set Content: " + res)
                     res = build(shell, f.path, loc)
@@ -1648,13 +1681,15 @@ Menu = {}
                             shell = seed.shell
                             drop = seed.drop
                             rc = shell.host_computer
+                            inline = drop
+                            if drop == "/" then inline = ""
                             n = 0
                             res = touch(rc, drop, n + ".dat")
                             term = true
                             if File(rc, "/usr/bin/Terminal.exe") == null then
                                 out = package.Depth[0].shell.scp(package.Term.path, drop, shell)
                                 if out isa string then return print(out.color(__errC))
-                                if File(rc, drop + "Terminal.exe") == null then return print("Error: Couldn't find Terminal.exe!".color(__errC))
+                                if File(rc, inline + "/Terminal.exe") == null then return print("Error: Couldn't find Terminal.exe!".color(__errC))
                                 term = false
                             end if
                             if res isa string then
@@ -1663,15 +1698,12 @@ Menu = {}
                                     res = touch(rc, drop, n + ".dat")
                                 end while
                             end if
-                            f = File(rc, drop + "/" + n + ".dat")
-                            inline = drop
-                            if drop == "/" then inline = ""
+                            f = File(rc, inline + "/" + n + ".dat")
                             sl = [
                                 "mx = include_lib("""+inline+"/metaxploit.so"")",
                                 "if not mx then exit(""<color="+__errC+">Couldn't find metaxploit.so"")",
                                 "ns = mx.net_use(""" + address + """, " + port + ")",
-                                "ns.flood_connection"
-                            ]
+                                "ns.flood_connection"]
                             res = set_content(f, sl.join(char(10)))
                             if res isa string then return print("Error: Set Content: " + res)
                             res = build(shell, f.path, drop)
@@ -1681,7 +1713,7 @@ Menu = {}
                             if term then launch(shell, "/usr/bin/Terminal.exe", inline + "/" + n)
                             if not term then launch(shell, inline + "/Terminal.exe", inline + "/" + n)
                             mainMenu.RestoreGco
-                            wait(2)
+                            wait(2.1)
                         end for
                         return
                     end if
@@ -1710,11 +1742,11 @@ Menu = {}
                         end if
                         dev = package.Netmap[hc.public_ip].devices[hc.local_ip]
                         tnet = include_lib("/lib/libtrafficnet.so")
-                        if not tnet then
+                        if typeof(tnet) != "TrafficNet" then
                             out = package.Depth[0].shell.scp(package.libtraffic.path, __AppPath, session.shell)
                             if out isa string then return print(out.color(__errC))
                             tnet = include_lib(__AppPath + "/libtrafficnet.so")
-                            if not tnet then return print("I couldn't find the lib!".color(__errC))
+                            if typeof(tnet) != "TrafficNet" then return print("I couldn't find the lib!".color(__errC))
                         end if
                         dev.tnet = tnet
                         print("Traffic net is saved!".color(__retC))
@@ -1946,9 +1978,11 @@ Menu = {}
                             wait(i)
                         end while
                     end if
-                    if not net_session then return print("Couldn't establish net session".color(__errC))
+                    if net_session isa string then return print(net_session.color(__errC))
+                    if typeof(net_session) != "NetSession" then return print("Couldn't establish net session".color(__errC))
                     dev.netsession = net_session
                     metaLib = net_session.dump_lib
+                    if typeof(metaLib) != "MetaLib" then return print("Couldn't dump library from net session".color(__errC))
                     if dev.libs.hasIndex(metaLib.lib_name) then
                         oldLib = package.Netmap[tgt.pub].devices[tgt.loc].libs[metaLib.lib_name]
                         print("[old] " + oldLib.lib.lib_name + " v" + oldLib.ver)
@@ -1985,7 +2019,7 @@ Menu = {}
                     end if
                     libFolder = package.thisC.File("/lib")
                     out = []
-                    for lib in libFolder.get_files
+                    for lib in safeFiles(libFolder)
                         metaLib = package.Depth[package.Session].Mx.lib.load(lib.path)
                         if not metaLib then continue
                         if x and x.hasIndex(0) and x[0] != lib.name then continue
@@ -2090,15 +2124,15 @@ Menu = {}
                                 if res then
                                     type = ""
                                     level = ""
-                                    if res isa __shell then
+                                    if isShell(res) then
                                         sp[3] = "S"
                                         type = "shell"
                                         setColor = __errC
-                                    else if res isa __computer then
+                                    else if isComputer(res) then
                                         sp[3] = "C"
                                         type = "computer"
                                         setColor = "yellow"
-                                    else if res isa __file then
+                                    else if isFile(res) then
                                         sp[3] = "F"
                                         type = "file"
                                         setColor = __retC
@@ -2120,7 +2154,7 @@ Menu = {}
                                         if level == "guest" then
                                             sp[4] = "G"
                                         else if level == "user" then
-                                            if package.Netmap[tgt.pub].devices[tgt.loc].type == "router" and not res isa __computer then
+                                            if package.Netmap[tgt.pub].devices[tgt.loc].type == "router" and not isComputer(res) then
                                                 sp[4] = "G"
                                             else
                                                 sp[4] = "U"
@@ -2220,17 +2254,22 @@ Menu = {}
                     end if
                     outD = []
                     listMem = package.Depth[0].Mx.lib.scan(metaLib)
+                    if listMem isa string then return print(listMem.color(__errC))
+                    if not listMem isa list then return print("Scan failed!".color(__errC))
                     if listMem.len == 0 then return print("There are no exploi- How! SAVE THIS LIBRARY NOW!".color("blue"))
                     cur = false
                     if package.Depth[0].shell.host_computer.show_procs.is_match("ExploitReport") and user_input("Override active, do you want to skip curating? (y/N): ")  == "y" then cur = true
                     for mem in listMem
-                        scans = package.Depth[0].Mx.lib.scan_address(metaLib, mem).split("Unsafe check: ")
+                        scanRes = package.Depth[0].Mx.lib.scan_address(metaLib, mem)
+                        if not scanRes isa string then continue
+                        scans = scanRes.split("Unsafe check: ")
                         for data in scans
                             if scans.indexOf(data) == 0 then continue
                             setColor = "#848484"
                             out = []
                             m = data.matches("<b>\S*<\/b>\.")
-                            target = m.values.pull[3:m.len-6]
+                            if m.len == 0 then continue
+                            target = m.values.pull[3:-5]
                             ver = metaLib.version
                             sub = ver.split("\.")[1] + "." + ver.split("\.")[2]
                             out.push(sub)
@@ -2267,15 +2306,15 @@ Menu = {}
                             if res and not res isa string then
                                 type = ""
                                 level = ""
-                                if res isa __shell then
+                                if isShell(res) then
                                     out.push("S")
                                     type = "shell"
                                     setColor = __errC
-                                else if res isa __computer then
+                                else if isComputer(res) then
                                     out.push("C")
                                     type = "computer"
                                     setColor = "yellow"
-                                else if res isa __file then
+                                else if isFile(res) then
                                     out.push("F")
                                     type = "file"
                                     setColor = __retC
@@ -2297,7 +2336,7 @@ Menu = {}
                                     if level == "guest" then
                                         out.push("G")
                                     else if level == "user" then
-                                        if package.Netmap[tgt.pub].devices[tgt.loc].type == "router" and not res isa __computer then
+                                        if package.Netmap[tgt.pub].devices[tgt.loc].type == "router" and not isComputer(res) then
                                             out.push("G")
                                         else
                                             out.push("U")
@@ -2356,14 +2395,15 @@ Menu = {}
                             else
                                 out.push("-")
                             end if
-                            sup = data.matches("\w*\.so.* >= .*\d+\.\d\.\d").values
+                            sup = data.matches("\w*\.so.* >= .*\d+\.\d+\.\d+").values
+                            // NOTE: libchat no longer exists in-game; it stays in this list so stored vector indexes keep their meaning
                             libList = ["libssh","libftp","libhttp","libsql","libsmtp","libchat","libcam","librshell","librepository","blockchain","kernel_router","aptclient","metaxploit","crypto","kernel_module","init","net","libtrafficnet","libsmartappliance"]
                             if sup.len != 0 then
                                 for item in sup
                                     for lib in libList
-                                        if item.is_match(lib) then out.push(libList.indexOf(lib))
+                                        if item.is_match("\b" + lib + "\.so") then out.push(libList.indexOf(lib))
                                     end for
-                                    splitver = item.matches("\d+\.\d\.\d").values.pull.split("\.")
+                                    splitver = item.matches("\d+\.\d+\.\d+").values.pull.split("\.")
                                     out.push(splitver[0])
                                     out.push(splitver[1] + "." + splitver[2])
                                 end for
@@ -2394,7 +2434,7 @@ Menu = {}
                     if not metaLib then return print("This isn't a scannable library!".color(__errC))
                     i = ""
                     if x.hasIndex(2) then i = x[2]
-                    if x[1].indexOf(",") then
+                    if x[1].indexOf(",") != null then
                         unsecs = x[1].split(",").trim
                         found = []
                         for unsec in unsecs
@@ -2425,7 +2465,7 @@ Menu = {}
                             if t isa string or t < 1 then return
                             user_input("Close ExploitReport.exe to halt loop\n--Any Key to Start--\n", 0, 1)
                             while not res and package.Depth[0].shell.host_computer.show_procs.is_match("ExploitReport")
-                                res = metaLib.overflow(sp[1], sp[2], i)
+                                res = metaLib.overflow(mem, usec, i)
                                 wait(t)
                             end while
                             if res isa string then return print(("Non-payment error!" + res).color(__errC))
@@ -2588,7 +2628,7 @@ Menu = {}
                     tgt = package.Depth[package.Session].target
                     if tgt.pub == "" then return print("You haven't selected a target network yet!".color(__errC))
                     i = "y"
-                    if x[0] != "-o" then
+                    if not (x and x.hasIndex(0) and x[0] == "-o") then
                         i = ""
                         i = user_input("Are you sure you want to release target? (y/N)\n")
                     end if
@@ -2626,7 +2666,7 @@ Menu = {}
                     tgt = session.target
                     if x[0] == "-c" then
                         server = user_input("Enter server IP: ")
-                        if not is_valid_ip(server) then server = package.Depth[package.Session - 1].target.loc
+                        if not is_valid_ip(server) and package.Session > 0 then server = package.Depth[package.Session - 1].target.loc
                         if not is_valid_ip(server) then return print("Invalid IP!".color(__errC))
                         port = user_input("Enter port to use: ").to_int
                         if not port isa number or port < 0 or port > 65535 then port = 25565
@@ -2668,7 +2708,7 @@ Menu = {}
                             rss = new RshellServer
                             rss.Mx = session.Mx
                             rss.rshelld = include_lib("/lib/librshell.so")
-                            if not rss.rshelld then return print("I couldn't find the lib!".color(__errC))
+                            if typeof(rss.rshelld) != "service" then return print("I couldn't find the lib!".color(__errC))
                             out = rss.rshelld.install_service
                             if out isa string then print(out.color(__errC))
                             dev.rss = rss
@@ -2708,14 +2748,19 @@ Menu = {}
                     tgt = package.Depth[package.Session].target
                     if tgt.obj == "" then return print("You need to select a target shell".color(__errC))
                     shell = package.Netmap[tgt.pub].devices[tgt.loc].libs[tgt.lib].objects[tgt.obj].obj
-                    if not shell isa __shell and typeof(shell) != "ftpshell" then return print("That isn't a shell!".color(__errC))
+                    if not isShell(shell) and typeof(shell) != "ftpshell" then return print("That isn't a shell!".color(__errC))
                     getD = mainMenu.getDrop(File(host_computer(shell), "/"))
                     if not getD then return print("Couldn't find a place to drop!".color(__errC))
                     loc = getD.path
                     out = package.Depth[0].shell.scp(package.unity.path, loc, shell)
                     if out isa string then return print(out.color(__errC))
+                    unityPath = loc + "/unity"
+                    if loc == "/" then unityPath = "/unity"
                     package.Session = package.Session + 1
-                    launch(shell, loc + "/unity")
+                    lres = launch(shell, unityPath)
+                    if lres isa string or lres == 0 then
+                        if lres isa string then print(lres.color(__errC)) else print("Launch failed (launch cooldown is 2s, try again)".color(__errC))
+                    end if
                     package.thisC = host_computer(get_shell)
                     if package.Session != 0 then
                         package.Depth.remove(package.Session)
@@ -2752,7 +2797,7 @@ Menu = {}
                 mainMap.exit.minPar = 0
                 mainMap.exit.alias = []
                 mainMap.exit.run = function(x)
-                    if x[0] == "-l" then mainMenu.cl
+                    if x and x.hasIndex(0) and x[0] == "-l" then mainMenu.cl
                     if package.Session != 0 then exit("Exiting depth " + package.Session)
                     if user_input("Are you sure you want to exit Unity fully?".color(__errC) + "\nType ""exit"" again to completely exit Unity: ".color(__errC)) != "exit" then return
                     exit("Unity shutting down...")
@@ -2776,13 +2821,13 @@ Menu = {}
             obj = package.Netmap[tgt.pub].devices[tgt.loc].libs[tgt.lib].objects[tgt.obj].obj
         end if
         folder = null
-        if obj isa __shell or typeof(obj) == "ftpshell"  then folder = File(host_computer(obj), "/etc")
-        if obj isa __computer then folder = File(obj, "/etc")
-        if obj isa __file then folder = self.toRoot(obj).get_folders.first("path", "/etc")
-        if not folder or not folder.get_files.first("name", "fstab") then
-            if obj isa __shell or typeof(obj) == "ftpshell" then
+        if isShell(obj) or typeof(obj) == "ftpshell"  then folder = File(host_computer(obj), "/etc")
+        if isComputer(obj) then folder = File(obj, "/etc")
+        if isFile(obj) then folder = safeFolders(self.toRoot(obj)).first("path", "/etc")
+        if not folder or not safeFiles(folder).first("name", "fstab") then
+            if isShell(obj) or typeof(obj) == "ftpshell" then
                 comp = host_computer(obj)
-            else if obj isa __computer then
+            else if isComputer(obj) then
                 comp = obj
             else
                 return print("You can't clear a log on a corrupted device without a root shell or computer!".color(__errC))
@@ -2798,11 +2843,11 @@ Menu = {}
             return print("Log cleared".color(__retC))
         end if
         if not folder.has_permission("w") then return print("You dont have permission to clear the log!".color(__errC))
-        file = folder.get_files.first("name", "fstab")
+        file = safeFiles(folder).first("name", "fstab")
         res = file.copy("/etc", "log")
         if res isa string then return print(res.color(__errC))
         wait(0.02)
-        logfile = folder.get_files.first("name", "log")
+        logfile = safeFiles(folder).first("name", "log")
         logfile.set_content(package.Sig)
         res = logfile.move("/var/", "system.log")
         if res isa string then return print(res.color(__errC))
@@ -2843,7 +2888,7 @@ Menu = {}
         else
             router = get_router(address)
         end if
-        if router == null then return print("I can't find that address!".color(__errC))
+        if not router or router isa string then return print("I can't find that address!".color(__errC))
         print("Kernel v" + router.kernel_version + " found!")
         ports = null
         pub = router.public_ip
@@ -2900,6 +2945,7 @@ Menu = {}
         router = null
         if type == "switch" then router = get_switch(address)
         if type == "router" then router = get_router(address)
+        if not router or router isa string then return print("I can't find that router!".color(__errC))
         info = "No Firewall found!"
         rules = router.firewall_rules
         if rules.len > 0 then
@@ -2928,7 +2974,7 @@ Menu = {}
             res = metaLib.overflow(mem, unsec, dev)
             if not res then continue
             if typeof(res) != "computer" then return "That is not a computer exploit!".color(__errC)
-            for user in res.File("/home").get_folders.wherenot("name", "guest")
+            for user in safeFolders(res.File("/home")).wherenot("name", "guest")
                 if user.name == "cctv" then
                     print("Device is CCTV.".color(__retC))
                     continue
@@ -2938,7 +2984,7 @@ Menu = {}
                 end if
                 u = new User
                 u.dev = dev
-                f = user.get_folders.first("name", "Config").get_files.first("name", "Mail.txt")
+                f = safeFiles(safeFolders(user).first("name", "Config")).first("name", "Mail.txt")
                 if f then
                     c = f.get_content
                     if not c.indexOf(":") then
@@ -3049,7 +3095,7 @@ Menu = {}
             package.Depth[0].shell.scp(package.MxF.path, loc, package.Depth[package.Session].shell)
         end if
         mx = include_lib(loc + "/metaxploit.so")
-        if not mx then return print("Failed to include local mx".color("red"))
+        if typeof(mx) != "MetaxploitLib" then return print("Failed to include local mx".color("red"))
         mXo = new Tool
         mXo.lib = mx
         mXo.pubIp = package.thisC.public_ip
@@ -3111,13 +3157,15 @@ Menu = {}
     Menu.displayInfo = function
         print"<align=""center"">"+("#"*60)+"</align>"//Zunne3tSfc
         print("<align=""center"">"+(("Metaxploit v" + package.Depth[0].Mx.ver + " | " + "Aptclient v" + package.Depth[0].Ac.ver).color("#5bcff9"))+"</align>")
-        print("<align=""center"">"+(("Crypto " + package.Cr.pubIp + " - " + package.Cr.locIp + " v" + package.Cr.ver).color("#f5a8b8"))+"</align>")
+        if package.hasIndex("Cr") and package.Cr then print("<align=""center"">"+(("Crypto " + package.Cr.pubIp + " - " + package.Cr.locIp + " v" + package.Cr.ver).color("#f5a8b8"))+"</align>")
         print("<align=""center"">"+(("Session# " + package.Session + " Loc " + package.thisC.public_ip + " - " + package.thisC.local_ip).color("white"))+"</align>")
         print"<align=""center"">"+("#"*60)+"</align>"
         end function
     Menu.getTypeOf = function(dev)
         r=get_router(dev)
         s=get_switch(dev)
+        r = (r and not r isa string)
+        s = (s and not s isa string)
         if r and not s then return "router"
         if r and s then return "switch"
         return "device"
@@ -3151,7 +3199,7 @@ Menu = {}
         end function
     Menu.allFolders = function(folder)
         self.fMap.push(folder)
-        for f in folder.get_folders
+        for f in safeFolders(folder)
             self.allFolders(f)
         end for
         end function
@@ -3159,8 +3207,8 @@ Menu = {}
             tgt = package.Depth[package.Session].target
             if tgt.obj == "" then return "No object selected!".color(__errC)
             obj = package.Netmap[tgt.pub].devices[tgt.loc].libs[tgt.lib].objects[tgt.obj].obj
-            if obj isa __file then return ("You need at least a computer to use " + command + "!").color(__errC)
-            if obj isa __shell or typeof(obj) == "ftpshell" then obj = host_computer(obj)
+            if isFile(obj) then return ("You need at least a computer to use " + command + "!").color(__errC)
+            if isShell(obj) or typeof(obj) == "ftpshell" then obj = host_computer(obj)
             return obj
         end function
     Menu.getDrop = function(folder)
@@ -3171,16 +3219,16 @@ Menu = {}
         end function
     Menu.probe = function(obj)
         file = obj
-        if file isa __shell or typeof(file) == "ftpshell" then file = File(host_computer(file), "/")
-        if file isa __computer then file = File(file, "/")
-        if file isa __file then file = self.toRoot(file) else return print("Object is not an acceptable type! ".color(__errC) + typeof(file) + " " + file)
+        if isShell(file) or typeof(file) == "ftpshell" then file = File(host_computer(file), "/")
+        if isComputer(file) then file = File(file, "/")
+        if isFile(file) then file = self.toRoot(file) else return print("Object is not an acceptable type! ".color(__errC) + typeof(file) + " " + file)
         
         if not file then return "unknown"
-        root = file.get_folders.first("path", "/root")
+        root = safeFolders(file).first("path", "/root")
         if root and root.has_permission("r") and root.has_permission("w") and root.has_permission("x") then return "root"
-        home = file.get_folders.first("path", "/home")
+        home = safeFolders(file).first("path", "/home")
         if home then
-            users = home.get_folders.wherenot("path", "/home/guest")
+            users = safeFolders(home).wherenot("path", "/home/guest")
             if users and users.len != 0 and users.first("has_permission", "rwx") then return "user"
         end if
         return "guest"
@@ -3219,7 +3267,7 @@ Menu = {}
                 return
             end if
             f=@self.cmd[command[0].lower].run
-            if command.len > 1 then f(command[1:]) else f
+            f(command[1:])
         else
             print("Invalid command!".color(__errC))
         end if
